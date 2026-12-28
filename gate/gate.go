@@ -199,6 +199,9 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case navigation:
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 		default:
+			if r.Header.Get("Hx-Request") != "" {
+				w.Header().Set("Hx-Redirect", "/")
+			}
 			http.Error(w, msgRefused, http.StatusForbidden)
 		}
 		return
@@ -442,6 +445,9 @@ func (g *gate) proxyFor(s *slot, tr *http.Transport) *httputil.ReverseProxy {
 				for _, x := range v {
 					head += int64(len(k) + len(x) + 4)
 				}
+			}
+			for _, k := range []string{"Set-Cookie", "Service-Worker-Allowed", "Clear-Site-Data", "Strict-Transport-Security", "Alt-Svc"} {
+				res.Header.Del(k)
 			}
 			g.dayBytes.Add(head)
 			if s.sent.Add(head) > g.c.traffic {

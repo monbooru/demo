@@ -47,7 +47,12 @@ for t in tags:
     if row:
         d.execute("INSERT INTO tags VALUES (?, ?)", row)
 d.executemany("INSERT INTO sync VALUES (?, ?)", s.execute("SELECT key, value FROM sync WHERE key IN ('schema', 'ready', 'cursor', 'blobs', 'address')").fetchall())
+refused = [r[0] for r in d.execute("SELECT tag_id FROM tags WHERE tag LIKE 'rating:%' OR tag LIKE '%loli%'")]
+for t in refused:
+    for table, column in (("mappings", "tag_id"), ("siblings", "bad_tag_id"), ("siblings", "good_tag_id"),
+                          ("parents", "child_tag_id"), ("parents", "parent_tag_id"), ("tags", "tag_id")):
+        d.execute(f"DELETE FROM {table} WHERE {column} = ?", (t,))
 d.commit()
 d.execute("VACUUM")
 d.close()
-print(f"cut-ptr.py: {len(hashes)} of {len(shas)} images found, {len(tags)} tags, written to {os.path.normpath(out)}")
+print(f"cut-ptr.py: {len(hashes)} of {len(shas)} images found, {len(tags) - len(refused)} tags, written to {os.path.normpath(out)}")

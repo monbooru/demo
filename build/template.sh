@@ -181,20 +181,20 @@ bwrap --unshare-all --die-with-parent --clearenv \
     sh -c 'sh /inside.sh && cp /tmp/counts /work/counts'
 read -r IMAGES PAIRS < "$WORK/counts"
 [ "$IMAGES" -eq "$EXPECT" ] || fail "the template holds $IMAGES images, the gallery $EXPECT"
-[ "$PAIRS" -ge 2 ] || fail "the relations session holds $PAIRS pairs, 2 expected"
+[ "$PAIRS" -ge 2 ] || [ "$DROPPED" -gt 0 ] || fail "the relations session holds $PAIRS pairs, 2 expected"
 rm -f "$ROOT"/mldata/*.log "$ROOT"/config/*.log
 leak=$(grep -rlaE '/tmp/|/home/' "$ROOT/data" "$ROOT/config" "$ROOT/mldata" || true)
 [ -z "$leak" ] || fail "local paths left in the template: $leak"
 
 python3 build/routes.py "$MB_TAG" > "$WORK/routes.txt"
 (cd gate && go run . -classify) < "$WORK/routes.txt" > "$WORK/opened.txt"
-python3 - "$ROOT/manifest.json" "$MB_TAG" "$ML_TAG" "$API" "$IMAGES" "$PAIRS" "$PTR" "$ARCH" "$WORK/opened.txt" "$(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo unknown)" <<'EOF'
+python3 - "$ROOT/manifest.json" "$MB_TAG" "$ML_TAG" "$API" "$IMAGES" "$PAIRS" "$DROPPED" "$PTR" "$ARCH" "$WORK/opened.txt" "$(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo unknown)" <<'EOF'
 import json, sys, time
-out, mb, ml, api, images, pairs, ptr, arch, opened, rev = sys.argv[1:]
+out, mb, ml, api, images, pairs, dropped, ptr, arch, opened, rev = sys.argv[1:]
 json.dump({"api": int(api), "arch": arch, "built": int(time.time()), "monbooru": mb, "monloader": ml, "images": int(images),
-           "pairs": int(pairs), "ptr": ptr == "on", "source": rev,
+           "pairs": int(pairs), "dropped": int(dropped), "ptr": ptr == "on", "source": rev,
            "opened": [l.strip() for l in open(opened) if l.strip()]}, open(out, "w"), indent=1)
 EOF
 cp "$ROOT/manifest.json" "$OUT/manifest.json"
-tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -C "$ROOT" -cf - . | zstd -q -19 -T0 -o "$OUT/template.tar.zst" -f
+tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$(date +%s)" -C "$ROOT" -cf - . | zstd -q -19 -T0 -o "$OUT/template.tar.zst" -f
 echo "template.sh: $IMAGES images, $PAIRS pairs, PTR $PTR, in $OUT/template.tar.zst"

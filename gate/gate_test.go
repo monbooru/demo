@@ -34,6 +34,8 @@ func (f *fakeCopies) start(n int) error {
 		if r.URL.Path == "/health" {
 			return
 		}
+		w.Header().Set("Set-Cookie", "x=1; Domain=monbooru.com")
+		w.Header().Set("Service-Worker-Allowed", "/")
 		fmt.Fprintf(w, "copy %d host=%s cookie=%s ip=%s fwd=%s proto=%s %s", n, r.Host, r.Header.Get("Cookie"), r.Header.Get("X-Real-Ip"), r.Header.Get("X-Forwarded-For"), r.Header.Get("X-Forwarded-Proto"), f.body)
 	})}
 	go s.Serve(l)
@@ -126,6 +128,12 @@ func TestPolicy(t *testing.T) {
 		{"GET", "/internal/plugin/relay", "", refuse},
 		{"GET", "/internal/desktop-power", "", refuse},
 		{"GET", "/internal/browse", "", refuse},
+		{"GET", "/settings/themes/dark/preview", "", pass},
+		{"POST", "/settings/themes/dark/preview", "", refuse},
+		{"GET", "/settings/themes/dark/export", "", refuse},
+		{"POST", "/images/+12/autotag", "", refuse},
+		{"POST", "/images/+12/transfer", "", refuse},
+		{"POST", "/tags/+5/local", "", refuse},
 		{"POST", "/internal/open-folder", "", refuse},
 		{"GET", "/settings", "", pass},
 		{"POST", "/settings", "", refuse},
@@ -526,5 +534,27 @@ func TestClassify(t *testing.T) {
 	}
 	if out.String() != "GET /{$}\nPOST /images/{id}/tags\n" {
 		t.Fatalf("got %q", out.String())
+	}
+}
+
+func TestCopyHeaders(t *testing.T) {
+	g, _ := testGate(t, 1, nil)
+	ck, _ := startFrom(t, g, "203.0.113.9", "")
+	w := do(g, "GET", "demo.monbooru.com", "/", nil, ck)
+	if !strings.HasPrefix(w.Body.String(), "copy 1") {
+		t.Fatalf("no copy: %s", w.Body)
+	}
+	for _, k := range []string{"Set-Cookie", "Service-Worker-Allowed"} {
+		if v := w.Header().Get(k); v != "" {
+			t.Errorf("%s from a copy got through: %q", k, v)
+		}
+	}
+}
+
+func TestEndedCopySendsTheTabHome(t *testing.T) {
+	g, _ := testGate(t, 1, nil)
+	w := do(g, "GET", "demo.monbooru.com", "/internal/job/status", map[string]string{"Hx-Request": "true"}, "__Host-demo=gone")
+	if w.Code != http.StatusForbidden || w.Header().Get("Hx-Redirect") != "/" {
+		t.Errorf("an ended copy answers %d, Hx-Redirect %q", w.Code, w.Header().Get("Hx-Redirect"))
 	}
 }

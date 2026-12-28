@@ -34,5 +34,6 @@ jobs:
             git commit --allow-empty -q -m "demo: keep the scheduled workflows on"
             git push -q origin keepalive
           fi
+          git switch -q --detach "$GITHUB_SHA"
       - name: Check the demo
         run: python3 build/watch.py

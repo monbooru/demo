@@ -28,9 +28,10 @@ const (
 )
 
 var (
-	refusedPrefix = regexp.MustCompile(`^/(api|booru|plugins|p|login|logout|setup|upload|health|i)(/|$)|^/settings/|^/internal/(plugin|plugins|monloader|gallery|open-folder|browse|import-files|desktop-power|autotag|batch-transfer|batch-download)(/|$)|^/tags/(global|\d+/local)(/|$)|^/images/\d+/(transfer|autotag)$`)
+	refusedPrefix = regexp.MustCompile(`^/(api|booru|plugins|p|login|logout|setup|upload|health|i)(/|$)|^/settings/|^/internal/(plugin|plugins|monloader|gallery|open-folder|browse|import-files|desktop-power|autotag|batch-transfer|batch-download)(/|$)|^/tags/(global|[^/]+/local)(/|$)|^/images/[^/]+/(transfer|autotag)$`)
 	offlinePath   = regexp.MustCompile(`/(lookup|replace|ptr-contrib|ptr-lookup|scheduled-lookup)(/reset)?$|/sources/fetch$|^/internal/batch-lookup|^/tags/ptr-lookup-search$`)
 	quietPath     = regexp.MustCompile(`^/internal/plugins/pairing$`)
+	previewPath   = regexp.MustCompile(`^/settings/themes/[^/]+/(preview|theme\.css|logo\.png)$`)
 	pollPath      = regexp.MustCompile(`^/internal/(job/status|workers|tagger-stats|monloader-status|footer-counts|plugins/pairing)$`)
 )
 
@@ -62,6 +63,9 @@ func judge(r *http.Request) verdict {
 	case http.MethodGet, http.MethodHead:
 		if quietPath.MatchString(p) {
 			return quiet
+		}
+		if previewPath.MatchString(p) {
+			return pass
 		}
 	case http.MethodPost, http.MethodPatch, http.MethodDelete:
 		if p == "/settings" {
