@@ -70,7 +70,7 @@ try:
         problems.append(f"NixOS {sv['nixos']} stops getting fixes on {sv['eol']}: move to the next version")
     gate, source = sv.get("gate", ""), (st.get("template") or {}).get("source", "")
     if gate and source and subprocess.run(["git", "diff", "--quiet", gate, source, "--", "gate"]).returncode != 0:
-        problems.append(f"the server runs the gate of {gate[:10]}, the demo's is newer: in monserver, nix flake update demo, then bin/deploy")
+        problems.append(f"the server runs the gate of {gate[:10]}, the demo's is newer: deploy the new gate to the server")
     if sv.get("closed") and time.time() - sv.get("closed_since", 0) > 3 * 3600:
         problems.append(f"the demo has been closed ({sv['closed']}) for {(time.time() - sv['closed_since']) / 3600:.0f} hours")
     if sv["disk_percent"] >= 80:

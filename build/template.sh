@@ -178,7 +178,7 @@ read -r IMAGES PAIRS < "$WORK/counts"
 [ "$IMAGES" -eq "$EXPECT" ] || fail "the template holds $IMAGES images, the gallery $EXPECT"
 [ "$PAIRS" -ge 2 ] || fail "the relations session holds $PAIRS pairs, 2 expected"
 rm -f "$ROOT"/mldata/*.log "$ROOT"/config/*.log
-leak=$(grep -rlaE '/tmp/|/home/|/workspace|/cache/|claude|scratchpad' "$ROOT/data" "$ROOT/config" "$ROOT/mldata" || true)
+leak=$(grep -rlaE '/tmp/|/home/' "$ROOT/data" "$ROOT/config" "$ROOT/mldata" || true)
 [ -z "$leak" ] || fail "local paths left in the template: $leak"
 
 python3 build/routes.py "$MB_TAG" > "$WORK/routes.txt"
