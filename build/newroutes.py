@@ -9,4 +9,6 @@ try:
     old = set(json.load(open(sys.argv[2]))["opened"])
 except (OSError, ValueError, KeyError):
     sys.exit(0)
-print("\n".join(r for r in new if r not in old))
+for r in new:
+    if r not in old:
+        print(r)

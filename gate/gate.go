@@ -181,6 +181,13 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		g.status(w)
 		return
+	case iconPath:
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.Error(w, msgRefused, http.StatusMethodNotAllowed)
+			return
+		}
+		serveFavicon(w)
+		return
 	}
 	proxy := g.session(r)
 	if proxy == nil {

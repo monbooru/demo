@@ -485,6 +485,12 @@ func TestStartPage(t *testing.T) {
 	if p.Code != 200 || !strings.Contains(p.Body.String(), `action="/start"`) || !strings.Contains(p.Header().Get("Content-Security-Policy"), "form-action https://demo.monbooru.com") {
 		t.Fatalf("start page: %d %s", p.Code, p.Header())
 	}
+	if !strings.Contains(p.Body.String(), `href="/.demo/favicon.png"`) || !strings.Contains(p.Header().Get("Content-Security-Policy"), "img-src 'self'") {
+		t.Fatal("no icon on the start page")
+	}
+	if ic := do(g, "GET", "demo.monbooru.com", "/.demo/favicon.png", nil, ""); ic.Code != 200 || ic.Header().Get("Content-Type") != "image/png" || !strings.HasPrefix(ic.Body.String(), "\x89PNG") {
+		t.Fatalf("icon: %d %s", ic.Code, ic.Header().Get("Content-Type"))
+	}
 	if !strings.Contains(p.Body.String(), "mailto:monbooru@proton.me") {
 		t.Fatal("no contact on the start page")
 	}

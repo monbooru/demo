@@ -88,6 +88,12 @@ try {
   }
   expected.pop();
 
+  if (process.env.PTR === 'on') {
+    await page.getByText('connected to monloader').first().waitFor({ timeout: 30000 }).catch(() => {});
+    await visit(page, '/images/73', 'desktop');
+    await page.locator('#ptr-contrib-panel .ptr-contrib-title').waitFor({ timeout: 15000 }).catch(() => fail('desktop: no PTR panel on an image page'));
+  }
+
   await visit(page, '/relations/session', 'desktop');
   const skip = page.getByRole('button', { name: /Skip/ }).first();
   if (await skip.isVisible().catch(() => false)) {

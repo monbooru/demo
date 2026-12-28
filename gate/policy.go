@@ -22,6 +22,7 @@ const (
 const (
 	maxBody    = 1 << 20
 	statusPath = "/.demo/status.json"
+	iconPath   = "/.demo/favicon.png"
 	msgRefused = "This is not part of the demo."
 	msgOffline = "monloader has no internet access in this demo."
 )

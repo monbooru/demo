@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"html/template"
 	"log"
 	"net/http"
@@ -11,6 +12,7 @@ const head = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="/.demo/favicon.png">
 <style>
 :root{color-scheme:dark}
 *{box-sizing:border-box}
@@ -61,10 +63,20 @@ var messageTmpl = template.Must(template.New("message").Parse(head + `<title>mon
 
 var formAction = "'none'"
 
+//go:embed favicon.png
+var favicon []byte
+
+func serveFavicon(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.Write(favicon)
+}
+
 func page(w http.ResponseWriter, code int, t *template.Template, data any) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action "+formAction+"; frame-ancestors 'none'; base-uri 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action "+formAction+"; frame-ancestors 'none'; base-uri 'none'")
 	w.WriteHeader(code)
 	if err := t.Execute(w, data); err != nil {
 		log.Printf("page: %v", err)

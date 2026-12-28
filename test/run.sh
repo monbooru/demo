@@ -25,6 +25,7 @@ until curl -fs -o /dev/null "http://127.0.0.1:$PORT/.demo/status.json" -H "Host:
     sleep 0.1
 done
 status=0
-START="http://localhost:$PORT/" SHOTS="${SHOTS:-}" node test/browser.mjs || status=$?
+PTR=$(python3 -c 'import json,sys; print("on" if json.load(open(sys.argv[1]))["ptr"] else "off")' "$DEMO_BASE/manifest.json")
+START="http://localhost:$PORT/" SHOTS="${SHOTS:-}" PTR="$PTR" node test/browser.mjs || status=$?
 [ $status -eq 0 ] || { tail -n 20 "$WORK/gate.log" >&2; tail -n 20 "$DEMO_RUN"/*/log >&2 2>/dev/null || true; }
 exit $status
