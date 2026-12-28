@@ -1,0 +1,8 @@
+{
+  "name": "monbooru-demo-test",
+  "private": true,
+  "description": "Clicks through the demo behind the gate, in Chromium.",
+  "dependencies": {
+    "playwright": "1.65.0"
+  }
+}

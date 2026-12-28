@@ -1,0 +1,117 @@
+name: Build the demo
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  push:
+    branches: [main]
+    paths: ["gallery/**", "build/**", "gate/**", "test/**", ".github/workflows/build.yml"]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Build even when nothing changed"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      monbooru: ${{ steps.plan.outputs.monbooru }}
+      monloader: ${{ steps.plan.outputs.monloader }}
+      key: ${{ steps.plan.outputs.key }}
+      previous: ${{ steps.plan.outputs.previous }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Decide
+        id: plan
+        env:
+          FORCE: ${{ inputs.force }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 build/plan.py
+      - if: steps.plan.outputs.build == 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: gate/go.mod
+          cache: false
+      - if: steps.plan.outputs.build == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+      - if: steps.plan.outputs.build == 'true'
+        name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bubblewrap zstd
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - if: steps.plan.outputs.build == 'true'
+        name: Build the template
+        env:
+          MB: ${{ steps.plan.outputs.monbooru }}
+          ML: ${{ steps.plan.outputs.monloader }}
+        run: build/template.sh out --monbooru "$MB" --monloader "$ML"
+      - if: steps.plan.outputs.build == 'true'
+        name: Click through it
+        run: |
+          (cd test && npm ci --no-audit --no-fund && npx playwright install --with-deps chromium)
+          test/run.sh out/template.tar.zst
+      - if: steps.plan.outputs.build == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: template
+          path: out/
+          retention-days: 1
+
+  publish:
+    needs: build
+    if: needs.build.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: template
+          path: out
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+      - name: Sign
+        run: cosign sign-blob --yes --bundle out/template.tar.zst.sigstore.json out/template.tar.zst
+      - name: Publish
+        env:
+          MB: ${{ needs.build.outputs.monbooru }}
+          ML: ${{ needs.build.outputs.monloader }}
+          KEY: ${{ needs.build.outputs.key }}
+          PREVIOUS: ${{ needs.build.outputs.previous }}
+        run: |
+          tag="t$(python3 -c 'import json; print(json.load(open("out/manifest.json"))["built"])')"
+          if [ -n "$PREVIOUS" ] && gh release download "$PREVIOUS" --repo "$GITHUB_REPOSITORY" --pattern manifest.json --dir old 2>/dev/null; then
+            python3 build/newroutes.py out/manifest.json old/manifest.json > new-routes.txt
+          else
+            : > new-routes.txt
+          fi
+          printf 'monbooru %s, monloader %s\n\nkey: %s\n' "$MB" "$ML" "$KEY" > notes.txt
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Demo template $tag" --notes-file notes.txt \
+            out/template.tar.zst out/template.tar.zst.sigstore.json out/manifest.json
+          if [ -s new-routes.txt ]; then
+            { printf 'Template %s opens routes no earlier template did. A visitor can reach them in their copy. Close any that should stay closed in gate/policy.go, then deploy the new gate to the server.\n\n```\n' "$tag"; cat new-routes.txt; printf '```\n'; } > issue.txt
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "New routes open in the demo ($tag)" --body-file issue.txt
+          fi

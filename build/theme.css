@@ -1,0 +1,2 @@
+#inbox-upload{display:none}
+body::before{content:"monbooru demo";display:block;padding:6px 16px;text-align:center;background:#8b1e33;color:#fff}

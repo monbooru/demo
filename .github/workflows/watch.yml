@@ -1,0 +1,38 @@
+name: Watch the demo
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watch
+  cancel-in-progress: true
+
+jobs:
+  watch:
+    if: vars.DEMO_LIVE == 'yes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - name: Keep the repository active
+        run: |
+          if git rev-parse -q --verify origin/keepalive >/dev/null; then git switch -q -C keepalive origin/keepalive; else git switch -q -c keepalive; fi
+          if [ $(( $(date +%s) - $(git log -1 --format=%ct) )) -gt $(( 40 * 86400 )) ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --allow-empty -q -m "demo: keep the scheduled workflows on"
+            git push -q origin keepalive
+          fi
+      - name: Check the demo
+        run: python3 build/watch.py
