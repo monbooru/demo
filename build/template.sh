@@ -17,6 +17,11 @@ done
 for tool in curl unzip tar zstd bwrap python3 go; do
     command -v "$tool" >/dev/null 2>&1 || fail "$tool is needed"
 done
+case $(uname -m) in
+    x86_64) ARCH=amd64 ;;
+    aarch64) ARCH=arm64 ;;
+    *) fail "no release for $(uname -m)" ;;
+esac
 cd "$(dirname "$0")/.."
 REPO=$(pwd)
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/demo-template.XXXXXX")
@@ -31,7 +36,7 @@ fetch_release() {
     base="https://github.com/monbooru/$app/releases/download/$tag"
     mkdir -p "$dir"
     curl -fsSL -o "$dir/SHA256SUMS" "$base/SHA256SUMS"
-    asset=$(awk '{print $2}' "$dir/SHA256SUMS" | grep "^${app}_${tag#v}_portable_lite_linux_amd64\.tar\.[gx]z\$") || fail "no lite archive in $app $tag"
+    asset=$(awk '{print $2}' "$dir/SHA256SUMS" | grep "^${app}_${tag#v}_portable_lite_linux_${ARCH}\.tar\.[gx]z\$") || fail "no lite archive in $app $tag"
     curl -fsSL -o "$dir/$asset" "$base/$asset"
     (cd "$dir" && grep " $asset\$" SHA256SUMS | sha256sum -c --quiet -) || fail "checksum mismatch for $asset"
     tar -xf "$dir/$asset" -C "$dir"
@@ -39,7 +44,7 @@ fetch_release() {
 }
 [ -n "$MB_TAG" ] || MB_TAG=$(latest_tag monbooru)
 [ -n "$ML_TAG" ] || ML_TAG=$(latest_tag monloader)
-echo "template.sh: monbooru $MB_TAG, monloader $ML_TAG"
+echo "template.sh: monbooru $MB_TAG, monloader $ML_TAG, linux $ARCH"
 MB_BIN=$(fetch_release monbooru "$MB_TAG")
 ML_BIN=$(fetch_release monloader "$ML_TAG")
 [ -n "$MB_BIN" ] && [ -n "$ML_BIN" ] || fail "no binary in a release archive"
@@ -183,10 +188,10 @@ leak=$(grep -rlaE '/tmp/|/home/' "$ROOT/data" "$ROOT/config" "$ROOT/mldata" || t
 
 python3 build/routes.py "$MB_TAG" > "$WORK/routes.txt"
 (cd gate && go run . -classify) < "$WORK/routes.txt" > "$WORK/opened.txt"
-python3 - "$ROOT/manifest.json" "$MB_TAG" "$ML_TAG" "$API" "$IMAGES" "$PAIRS" "$PTR" "$WORK/opened.txt" "$(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo unknown)" <<'EOF'
+python3 - "$ROOT/manifest.json" "$MB_TAG" "$ML_TAG" "$API" "$IMAGES" "$PAIRS" "$PTR" "$ARCH" "$WORK/opened.txt" "$(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo unknown)" <<'EOF'
 import json, sys, time
-out, mb, ml, api, images, pairs, ptr, opened, rev = sys.argv[1:]
-json.dump({"api": int(api), "built": int(time.time()), "monbooru": mb, "monloader": ml, "images": int(images),
+out, mb, ml, api, images, pairs, ptr, arch, opened, rev = sys.argv[1:]
+json.dump({"api": int(api), "arch": arch, "built": int(time.time()), "monbooru": mb, "monloader": ml, "images": int(images),
            "pairs": int(pairs), "ptr": ptr == "on", "source": rev,
            "opened": [l.strip() for l in open(opened) if l.strip()]}, open(out, "w"), indent=1)
 EOF
