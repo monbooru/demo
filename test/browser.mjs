@@ -1,8 +1,7 @@
 import { chromium } from 'playwright';
 
 const start = process.env.START;
-const startURL = new URL(start);
-const copyOrigin = `http://localhost:${startURL.port}`;
+const copyOrigin = new URL(start).origin;
 const shots = process.env.SHOTS;
 const failures = [];
 const offline = 'monloader has no internet access in this demo.';
@@ -48,7 +47,9 @@ async function begin(browser, label, ip, viewport) {
     fail(`${label}: no Start button on ${start}`);
     return { ctx, page, expected };
   }
-  await Promise.all([page.waitForURL(`${copyOrigin}/`), page.getByRole('button', { name: 'Start the demo' }).click()]);
+  await page.getByRole('button', { name: 'Start the demo' }).click();
+  await page.getByRole('button', { name: 'Start the demo' }).waitFor({ state: 'detached', timeout: 30000 }).catch(() => fail(`${label}: Start did not open a copy`));
+  await page.waitForLoadState('networkidle');
   return { ctx, page, expected };
 }
 

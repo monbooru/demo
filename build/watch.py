@@ -34,7 +34,7 @@ def days_left(host):
 
 
 try:
-    code, body = get("https://monbooru.com/demo/")
+    code, body = get("https://demo.monbooru.com/")
     if code != 200 or b"monbooru demo" not in body:
         problems.append(f"the start page answered {code} without its title")
 except Exception as e:
@@ -46,7 +46,7 @@ for host in ("monbooru.com", "demo.monbooru.com"):
     except Exception as e:
         problems.append(f"no certificate read from {host}: {e}")
 try:
-    st = json.loads(get("https://monbooru.com/demo/status.json")[1])
+    st = json.loads(get("https://demo.monbooru.com/.demo/status.json")[1])
     if st["full_minutes"] >= 30:
         problems.append(f"the demo has been full for {st['full_minutes']} minutes")
     if st["traffic_today"] >= st["traffic_limit"]:
@@ -61,7 +61,7 @@ try:
 except Exception as e:
     problems.append(f"no demo status: {e}")
 try:
-    sv = json.loads(get("https://monbooru.com/demo/server.json")[1])
+    sv = json.loads(get("https://demo.monbooru.com/.demo/server.json")[1])
     if time.time() - sv["updated"] > 3 * 86400:
         problems.append(f"the server's last good update was {(time.time() - sv['updated']) / 86400:.0f} days ago")
     for h in sv.get("held", []):

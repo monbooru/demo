@@ -9,7 +9,7 @@ zstd -dc "$1" | tar -xf - -C "$DEMO_BASE"
 PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 (cd gate && CGO_ENABLED=0 go build -o "$WORK/gate" .)
 "$WORK/gate" -listen "tcp:127.0.0.1:$PORT" -slots 3 -secure=false \
-    -copy-host "localhost:$PORT" -start-url "http://127.0.0.1:$PORT/demo/" -sock "$DEMO_RUN/%02d/s/app.sock" \
+    -host "localhost:$PORT" -sock "$DEMO_RUN/%02d/s/app.sock" \
     -start-cmd "sh test/slot.sh start %d" -stop-cmd "sh test/slot.sh stop %d" \
     -closed-file "$WORK/closed" -version-file "$DEMO_BASE/manifest.json" > "$WORK/gate.log" 2>&1 &
 GATE=$!
@@ -20,11 +20,11 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 i=0
-until curl -fs -o /dev/null "http://127.0.0.1:$PORT/demo/status.json" -H "Host: 127.0.0.1:$PORT"; do
+until curl -fs -o /dev/null "http://127.0.0.1:$PORT/.demo/status.json" -H "Host: localhost:$PORT"; do
     i=$((i + 1)); [ $i -lt 100 ] || { cat "$WORK/gate.log" >&2; exit 1; }
     sleep 0.1
 done
 status=0
-START="http://127.0.0.1:$PORT/demo/" SHOTS="${SHOTS:-}" node test/browser.mjs || status=$?
+START="http://localhost:$PORT/" SHOTS="${SHOTS:-}" node test/browser.mjs || status=$?
 [ $status -eq 0 ] || { tail -n 20 "$WORK/gate.log" >&2; tail -n 20 "$DEMO_RUN"/*/log >&2 2>/dev/null || true; }
 exit $status

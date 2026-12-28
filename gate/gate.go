@@ -104,7 +104,7 @@ func newGate(c *config, st starter) *gate {
 	if c.secure {
 		g.cookie = "__Host-demo"
 	}
-	formAction = g.copyOrigin()
+	formAction = g.origin()
 	for i := 1; i <= c.slots; i++ {
 		g.slots = append(g.slots, &slot{n: i})
 	}
@@ -119,14 +119,12 @@ func (g *gate) stopAll() {
 	}
 }
 
-func (g *gate) copyOrigin() string {
+func (g *gate) origin() string {
 	if g.c.secure {
-		return "https://" + g.c.copyHost
+		return "https://" + g.c.host
 	}
-	return "http://" + g.c.copyHost
+	return "http://" + g.c.host
 }
-
-func (g *gate) startOrigin() string { return g.c.startURL.Scheme + "://" + g.c.startURL.Host }
 
 func (g *gate) closed() bool {
 	if _, err := os.Stat(g.c.closedFile); err == nil {
@@ -164,57 +162,38 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
-	switch r.Host {
-	case g.c.startURL.Host:
-		g.serveStartHost(w, r)
-	case g.c.copyHost:
-		g.serveCopyHost(w, r)
-	default:
-		http.NotFound(w, r)
-	}
-}
-
-func (g *gate) serveStartHost(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		http.Error(w, msgRefused, http.StatusMethodNotAllowed)
-		return
-	}
-	if r.URL.Path+"/" == g.c.startURL.Path {
-		http.Redirect(w, r, g.c.startURL.Path, http.StatusMovedPermanently)
-		return
-	}
-	if !strings.HasPrefix(r.URL.Path, g.c.startURL.Path) {
+	if r.Host != g.c.host {
 		http.NotFound(w, r)
 		return
 	}
-	switch strings.TrimPrefix(r.URL.Path, g.c.startURL.Path) {
-	case "":
-		g.startPage(w)
-	case "status.json":
-		g.status(w)
-	default:
-		http.NotFound(w, r)
-	}
-}
-
-func (g *gate) serveCopyHost(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/start" {
+	switch r.URL.Path {
+	case "/start":
 		if r.Method != http.MethodPost {
-			http.Redirect(w, r, g.c.startURL.String(), http.StatusSeeOther)
+			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
 		g.start(w, r)
+		return
+	case statusPath:
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.Error(w, msgRefused, http.StatusMethodNotAllowed)
+			return
+		}
+		g.status(w)
 		return
 	}
 	proxy := g.session(r)
 	if proxy == nil {
 		navigation := r.Method == http.MethodGet && r.Header.Get("Hx-Request") == "" &&
 			(r.Header.Get("Sec-Fetch-Dest") == "" || r.Header.Get("Sec-Fetch-Dest") == "document")
-		if navigation {
-			http.Redirect(w, r, g.c.startURL.String(), http.StatusSeeOther)
-			return
+		switch {
+		case navigation && r.URL.Path == "/":
+			g.startPage(w)
+		case navigation:
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+		default:
+			http.Error(w, msgRefused, http.StatusForbidden)
 		}
-		http.Error(w, msgRefused, http.StatusForbidden)
 		return
 	}
 	switch judge(r) {
@@ -265,17 +244,17 @@ func (g *gate) busyLocked() bool {
 }
 
 func (g *gate) start(w http.ResponseWriter, r *http.Request) {
-	if o := r.Header.Get("Origin"); o != g.startOrigin() && o != g.copyOrigin() {
-		message(w, http.StatusForbidden, msgRefused, g.c.startURL.String())
+	if r.Header.Get("Origin") != g.origin() {
+		message(w, http.StatusForbidden, msgRefused, "/")
 		return
 	}
 	addr, wide, ok := client(r)
 	if !ok {
-		message(w, http.StatusBadRequest, msgRefused, g.c.startURL.String())
+		message(w, http.StatusBadRequest, msgRefused, "/")
 		return
 	}
 	if g.closed() {
-		http.Redirect(w, r, g.c.startURL.String(), http.StatusSeeOther)
+		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
 	now := g.now()
@@ -292,7 +271,7 @@ func (g *gate) start(w http.ResponseWriter, r *http.Request) {
 	}
 	if g.recentLocked(addr, now) >= g.c.startsHour || g.recentLocked(wide, now) >= 3*g.c.startsHour {
 		g.mu.Unlock()
-		message(w, http.StatusTooManyRequests, "You started the demo many times this hour. Try again later.", g.c.startURL.String())
+		message(w, http.StatusTooManyRequests, "You started the demo many times this hour. Try again later.", "/")
 		return
 	}
 	perAddr := g.c.perAddr
@@ -320,7 +299,7 @@ func (g *gate) start(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
-		message(w, http.StatusTooManyRequests, "You already have demos open. Close one, or wait for it to end.", g.c.startURL.String())
+		message(w, http.StatusTooManyRequests, "You already have demos open. Close one, or wait for it to end.", "/")
 		return
 	}
 	if pick == nil {
@@ -329,7 +308,7 @@ func (g *gate) start(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
-		http.Redirect(w, r, g.c.startURL.String(), http.StatusSeeOther)
+		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
 	pick.state, pick.addr, pick.net, pick.since = starting, addr, wide, now
@@ -341,7 +320,7 @@ func (g *gate) start(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("slot %d did not start: %v", pick.n, err)
 		go g.free(pick)
-		message(w, http.StatusServiceUnavailable, "The demo did not start. Try again in a moment.", g.c.startURL.String())
+		message(w, http.StatusServiceUnavailable, "The demo did not start. Try again in a moment.", "/")
 		return
 	}
 	id := randomID()
@@ -596,7 +575,7 @@ func (g *gate) startPage(w http.ResponseWriter) {
 	w.Header().Set("Cache-Control", "no-store")
 	page(w, http.StatusOK, startTmpl, map[string]any{
 		"State":  state,
-		"Action": g.copyOrigin() + "/start",
+		"Action": "/start",
 		"Idle":   int(g.c.idle.Minutes()),
 		"Life":   int(g.c.life.Minutes()),
 	})

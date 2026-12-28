@@ -98,7 +98,7 @@ func do(g *gate, method, host, path string, h map[string]string, cookie string) 
 
 func startFrom(t *testing.T, g *gate, ip, cookie string) (string, *httptest.ResponseRecorder) {
 	t.Helper()
-	w := do(g, "POST", "demo.monbooru.com", "/start", map[string]string{"Origin": "https://monbooru.com", "X-Real-Ip": ip}, cookie)
+	w := do(g, "POST", "demo.monbooru.com", "/start", map[string]string{"Origin": "https://demo.monbooru.com", "X-Real-Ip": ip}, cookie)
 	for _, c := range w.Result().Cookies() {
 		if c.Name == "__Host-demo" {
 			if !c.Secure || !c.HttpOnly || c.Path != "/" || c.Domain != "" {
@@ -215,8 +215,11 @@ func TestStartAndProxy(t *testing.T) {
 	if !strings.Contains(b, "copy 1 host=demo.monbooru.com cookie=pref=1 ip= fwd= proto=https") {
 		t.Fatalf("proxied request: %s", b)
 	}
-	if w := do(g, "GET", "demo.monbooru.com", "/", nil, ""); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "https://monbooru.com/demo/" {
+	if w := do(g, "GET", "demo.monbooru.com", "/", nil, ""); !isStartPage(w) {
 		t.Fatalf("no cookie: %d %s", w.Code, w.Header().Get("Location"))
+	}
+	if w := do(g, "GET", "demo.monbooru.com", "/tags", nil, ""); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" {
+		t.Fatalf("no cookie on a deep link: %d %s", w.Code, w.Header().Get("Location"))
 	}
 	if w := do(g, "GET", "demo.monbooru.com", "/tags", map[string]string{"Hx-Request": "true"}, ""); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), msgRefused) {
 		t.Fatalf("htmx without a copy: %d", w.Code)
@@ -253,7 +256,7 @@ func TestStartRefusals(t *testing.T) {
 	if w := do(g, "POST", "demo.monbooru.com", "/start", map[string]string{"X-Real-Ip": "10.0.0.1"}, ""); w.Code != http.StatusForbidden {
 		t.Fatalf("no origin: %d", w.Code)
 	}
-	if w := do(g, "POST", "demo.monbooru.com", "/start", map[string]string{"Origin": "https://monbooru.com"}, ""); w.Code != http.StatusBadRequest {
+	if w := do(g, "POST", "demo.monbooru.com", "/start", map[string]string{"Origin": "https://demo.monbooru.com"}, ""); w.Code != http.StatusBadRequest {
 		t.Fatalf("no address: %d", w.Code)
 	}
 	for i := 0; i < 3; i++ {
@@ -285,10 +288,10 @@ func TestFullAndRestart(t *testing.T) {
 	g, f := testGate(t, 2, nil)
 	a, _ := startFrom(t, g, "10.0.0.1", "")
 	b, _ := startFrom(t, g, "10.0.1.1", "")
-	if _, w := startFrom(t, g, "10.0.2.1", ""); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "https://monbooru.com/demo/" {
+	if _, w := startFrom(t, g, "10.0.2.1", ""); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" {
 		t.Fatalf("full: %d %s", w.Code, w.Header().Get("Location"))
 	}
-	if p := do(g, "GET", "monbooru.com", "/demo/", nil, ""); !strings.Contains(p.Body.String(), "The demo is full") {
+	if p := do(g, "GET", "demo.monbooru.com", "/", nil, ""); !strings.Contains(p.Body.String(), "The demo is full") {
 		t.Fatalf("start page when full: %s", p.Body)
 	}
 	if ck, w := startFrom(t, g, "10.0.0.1", a); ck != "" || w.Header().Get("Location") != "/" {
@@ -310,7 +313,7 @@ func TestFullAndRestart(t *testing.T) {
 	if f.stopCount() <= stops+1 {
 		t.Fatal("the old copy was not stopped")
 	}
-	if do(g, "GET", "demo.monbooru.com", "/", nil, a).Code != http.StatusSeeOther {
+	if !isStartPage(do(g, "GET", "demo.monbooru.com", "/", nil, a)) {
 		t.Fatal("the old cookie still reaches a copy")
 	}
 }
@@ -320,10 +323,10 @@ func TestClosed(t *testing.T) {
 	if err := os.WriteFile(g.c.closedFile, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if ck, w := startFrom(t, g, "10.0.0.1", ""); ck != "" || w.Header().Get("Location") != "https://monbooru.com/demo/" {
+	if ck, w := startFrom(t, g, "10.0.0.1", ""); ck != "" || w.Header().Get("Location") != "/" {
 		t.Fatalf("closed start: %q %d", ck, w.Code)
 	}
-	if p := do(g, "GET", "monbooru.com", "/demo/", nil, ""); !strings.Contains(p.Body.String(), "closed") {
+	if p := do(g, "GET", "demo.monbooru.com", "/", nil, ""); !strings.Contains(p.Body.String(), "closed") {
 		t.Fatal("start page does not say closed")
 	}
 	os.Remove(g.c.closedFile)
@@ -358,7 +361,7 @@ func TestIdleAndPolls(t *testing.T) {
 	}
 	g.tick()
 	time.Sleep(100 * time.Millisecond)
-	if do(g, "GET", "demo.monbooru.com", "/", nil, ck).Code != http.StatusSeeOther {
+	if !isStartPage(do(g, "GET", "demo.monbooru.com", "/", nil, ck)) {
 		t.Fatal("polling kept the copy alive")
 	}
 	ck, _ = startFrom(t, g, "10.0.0.1", "")
@@ -368,7 +371,7 @@ func TestIdleAndPolls(t *testing.T) {
 		g.tick()
 	}
 	time.Sleep(100 * time.Millisecond)
-	if do(g, "GET", "demo.monbooru.com", "/", nil, ck).Code != http.StatusSeeOther {
+	if !isStartPage(do(g, "GET", "demo.monbooru.com", "/", nil, ck)) {
 		t.Fatal("a copy outlived its life")
 	}
 }
@@ -468,7 +471,7 @@ func TestLinkedSocketIsDropped(t *testing.T) {
 	}
 	g.tick()
 	time.Sleep(300 * time.Millisecond)
-	if do(g, "GET", "demo.monbooru.com", "/", nil, b).Code != http.StatusSeeOther {
+	if !isStartPage(do(g, "GET", "demo.monbooru.com", "/", nil, b)) {
 		t.Fatal("the slot with a link was not taken back")
 	}
 	if !strings.Contains(do(g, "GET", "demo.monbooru.com", "/", nil, a).Body.String(), "copy 1") {
@@ -476,31 +479,37 @@ func TestLinkedSocketIsDropped(t *testing.T) {
 	}
 }
 
-func TestStartHost(t *testing.T) {
+func TestStartPage(t *testing.T) {
 	g, _ := testGate(t, 2, nil)
-	p := do(g, "GET", "monbooru.com", "/demo/", nil, "")
-	if p.Code != 200 || !strings.Contains(p.Body.String(), `action="https://demo.monbooru.com/start"`) || !strings.Contains(p.Header().Get("Content-Security-Policy"), "form-action https://demo.monbooru.com") {
+	p := do(g, "GET", "demo.monbooru.com", "/", nil, "")
+	if p.Code != 200 || !strings.Contains(p.Body.String(), `action="/start"`) || !strings.Contains(p.Header().Get("Content-Security-Policy"), "form-action https://demo.monbooru.com") {
 		t.Fatalf("start page: %d %s", p.Code, p.Header())
-	}
-	if do(g, "GET", "monbooru.com", "/demo", nil, "").Code != http.StatusMovedPermanently {
-		t.Fatal("/demo does not redirect")
 	}
 	if !strings.Contains(p.Body.String(), "mailto:monbooru@proton.me") {
 		t.Fatal("no contact on the start page")
 	}
-	if do(g, "GET", "monbooru.com", "/demo/privacy", nil, "").Code != http.StatusNotFound {
-		t.Fatal("privacy page still served")
+	if do(g, "GET", "demo.monbooru.com", "/start", nil, "").Code != http.StatusSeeOther {
+		t.Fatal("GET /start does not go back to the start page")
 	}
-	s := do(g, "GET", "monbooru.com", "/demo/status.json", nil, "")
+	s := do(g, "GET", "demo.monbooru.com", "/.demo/status.json", nil, "")
 	if !strings.Contains(s.Body.String(), `"gate":1`) {
 		t.Fatalf("status: %s", s.Body)
 	}
-	if do(g, "POST", "monbooru.com", "/demo/", nil, "").Code != http.StatusMethodNotAllowed {
+	if do(g, "POST", "demo.monbooru.com", "/.demo/status.json", nil, "").Code != http.StatusMethodNotAllowed {
+		t.Fatal("post on the status")
+	}
+	if do(g, "POST", "demo.monbooru.com", "/", nil, "").Code != http.StatusForbidden {
 		t.Fatal("post on the start page")
 	}
-	if do(g, "GET", "monbooru.com", "/other", nil, "").Code != http.StatusNotFound {
-		t.Fatal("other path on the start host")
+	for _, host := range []string{"monbooru.com", "other.example"} {
+		if do(g, "GET", host, "/", nil, "").Code != http.StatusNotFound {
+			t.Fatalf("%s answered", host)
+		}
 	}
+}
+
+func isStartPage(w *httptest.ResponseRecorder) bool {
+	return w.Code == http.StatusOK && strings.Contains(w.Body.String(), "<title>monbooru demo</title>")
 }
 
 func TestClassify(t *testing.T) {
