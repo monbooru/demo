@@ -39,7 +39,13 @@ try:
         problems.append(f"the start page answered {code} without its title")
 except Exception as e:
     problems.append(f"the start page does not answer: {e}")
-for host in ("monbooru.com", "demo.monbooru.com"):
+try:
+    code, body = get("https://docs.monbooru.com/")
+    if code != 200 or b"monbooru" not in body:
+        problems.append(f"the docs answered {code} without their pages")
+except Exception as e:
+    problems.append(f"the docs do not answer: {e}")
+for host in ("monbooru.com", "demo.monbooru.com", "docs.monbooru.com"):
     try:
         if (left := days_left(host)) < 14:
             problems.append(f"the certificate of {host} ends in {left:.0f} days")
@@ -73,6 +79,9 @@ try:
         problems.append(f"the server runs the gate of {gate[:10]}, the demo's is newer: deploy the new gate to the server")
     if sv.get("closed") and time.time() - sv.get("closed_since", 0) > 3 * 3600:
         problems.append(f"the demo has been closed ({sv['closed']}) for {(time.time() - sv['closed_since']) / 3600:.0f} hours")
+    docs = json.loads(get("https://api.github.com/repos/monbooru/mondocs/releases/latest")[1])
+    if sv.get("sites", {}).get("docs") != docs["tag_name"] and age(docs["published_at"]) > 3 * 3600:
+        problems.append(f"the server has not taken docs {docs['tag_name']}, published {age(docs['published_at']) / 3600:.0f} hours ago")
     if sv["disk_percent"] >= 80:
         problems.append(f"the server's disk is {sv['disk_percent']}% full")
 except Exception as e:
