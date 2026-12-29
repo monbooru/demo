@@ -86,6 +86,13 @@ func dialSocket(path string) (net.Conn, error) {
 	return net.DialTimeout("unix", fmt.Sprintf("/proc/self/fd/%d", fd), 5*time.Second)
 }
 
+type counts struct {
+	Visits  int64 `json:"visits"`
+	Starts  int64 `json:"starts"`
+	Refused int64 `json:"refused"`
+	Failed  int64 `json:"failed"`
+}
+
 type gate struct {
 	c         *config
 	st        starter
@@ -95,6 +102,7 @@ type gate struct {
 	day       string
 	dayBytes  atomic.Int64
 	fullSince time.Time
+	counts    counts
 	cookie    string
 	now       func() time.Time
 }
@@ -280,6 +288,7 @@ func (g *gate) start(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if g.recentLocked(addr, now) >= g.c.startsHour || g.recentLocked(wide, now) >= 3*g.c.startsHour {
+		g.counts.Refused++
 		g.mu.Unlock()
 		message(w, http.StatusTooManyRequests, "You started the demo many times this hour. Try again later.", "/")
 		return
@@ -304,6 +313,9 @@ func (g *gate) start(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if mine >= perAddr || near >= g.c.perNet {
+		if old == nil {
+			g.counts.Refused++
+		}
 		g.mu.Unlock()
 		if old != nil {
 			http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -322,6 +334,9 @@ func (g *gate) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pick.state, pick.addr, pick.net, pick.since = starting, addr, wide, now
+	if len(g.starts[addr]) == 0 {
+		g.counts.Visits++
+	}
 	g.starts[addr] = append(g.starts[addr], now)
 	g.starts[wide] = append(g.starts[wide], now)
 	g.mu.Unlock()
@@ -329,6 +344,9 @@ func (g *gate) start(w http.ResponseWriter, r *http.Request) {
 	tr, err := g.boot(pick)
 	if err != nil {
 		log.Printf("slot %d did not start: %v", pick.n, err)
+		g.mu.Lock()
+		g.counts.Failed++
+		g.mu.Unlock()
 		go g.free(pick)
 		message(w, http.StatusServiceUnavailable, "The demo did not start. Try again in a moment.", "/")
 		return
@@ -337,6 +355,7 @@ func (g *gate) start(w http.ResponseWriter, r *http.Request) {
 	g.mu.Lock()
 	pick.state, pick.id, pick.since, pick.seen, pick.tr = live, id, g.now(), g.now(), tr
 	pick.sent.Store(0)
+	g.counts.Starts++
 	pick.proxy = g.proxyFor(pick, tr)
 	if old != nil && old.state == live && old.id == oldID {
 		old.state = stopping
@@ -552,12 +571,13 @@ type statusDoc struct {
 	Closed       bool            `json:"closed"`
 	TrafficToday int64           `json:"traffic_today"`
 	TrafficLimit int64           `json:"traffic_limit"`
+	Counts       counts          `json:"counts"`
 	Template     json.RawMessage `json:"template"`
 }
 
 func (g *gate) snapshot() statusDoc {
 	g.mu.Lock()
-	d := statusDoc{Gate: API, Slots: len(g.slots), Used: g.usedLocked(), TrafficToday: g.dayBytes.Load(), TrafficLimit: g.c.daily}
+	d := statusDoc{Gate: API, Slots: len(g.slots), Used: g.usedLocked(), TrafficToday: g.dayBytes.Load(), TrafficLimit: g.c.daily, Counts: g.counts}
 	if !g.fullSince.IsZero() {
 		d.FullMinutes = int(g.now().Sub(g.fullSince).Minutes())
 	}

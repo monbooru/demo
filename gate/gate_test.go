@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -452,6 +453,51 @@ func TestAddressesForgotten(t *testing.T) {
 	g.tick()
 	if len(g.starts) != 0 {
 		t.Fatal("the address was kept past the hour")
+	}
+}
+
+func TestCounts(t *testing.T) {
+	g, _ := testGate(t, 4, nil)
+	now := time.Now()
+	g.now = func() time.Time { return now }
+	first, _ := startFrom(t, g, "10.0.0.1", "")
+	startFrom(t, g, "10.0.0.1", first)
+	startFrom(t, g, "10.0.1.1", "")
+	if want := (counts{Visits: 2, Starts: 3}); g.snapshot().Counts != want {
+		t.Fatalf("two visitors, one of them twice: %+v", g.snapshot().Counts)
+	}
+	for range 10 {
+		startFrom(t, g, "10.0.1.1", "")
+	}
+	c := g.snapshot().Counts
+	if c.Visits != 2 || c.Refused == 0 || c.Starts+c.Refused != 13 {
+		t.Fatalf("a visitor past the limits: %+v", c)
+	}
+	now = now.Add(61 * time.Minute)
+	g.tick()
+	time.Sleep(100 * time.Millisecond)
+	startFrom(t, g, "10.0.0.1", "")
+	if got := g.snapshot().Counts.Visits; got != 3 {
+		t.Fatalf("back an hour later: %d visits", got)
+	}
+	s := do(g, "GET", "demo.monbooru.com", "/.demo/status.json", nil, "").Body.String()
+	if !strings.Contains(s, `"counts":{"visits":3,`) || strings.Contains(s, "10.0.") {
+		t.Fatalf("status: %s", s)
+	}
+}
+
+type brokenCopies struct{ *fakeCopies }
+
+func (brokenCopies) start(int) error { return errors.New("no copy") }
+
+func TestFailedStartIsCounted(t *testing.T) {
+	g, f := testGate(t, 1, nil)
+	g.st = brokenCopies{f}
+	if _, w := startFrom(t, g, "10.0.0.1", ""); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("a copy that does not start: %d", w.Code)
+	}
+	if want := (counts{Visits: 1, Failed: 1}); g.snapshot().Counts != want {
+		t.Fatalf("a failed start: %+v", g.snapshot().Counts)
 	}
 }
 
