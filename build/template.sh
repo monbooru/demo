@@ -114,6 +114,9 @@ api_url = "http://127.0.0.1:8455"
 [log]
 level = "warn"
 EOF
+mkdir -p "$ROOT/mldata/registry"
+curl -fsSL -o "$ROOT/mldata/registry/registry.tar.gz" https://codeload.github.com/monbooru/registry/tar.gz/refs/heads/main
+printf '{"version": "%s"}\n' "$ML_TAG" > "$ROOT/mldata/registry/meta.json"
 if [ -f gallery/ptr.sqlite ]; then
     mkdir -p "$ROOT/mldata/ptr"
     cp gallery/ptr.sqlite "$ROOT/mldata/ptr/ptr.sqlite"
